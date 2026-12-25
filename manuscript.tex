@@ -1,0 +1,138 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry,graphicx,booktabs,hyperref}
+\geometry{margin=1in}
+\title{Noise augmentation and anatomical fidelity in simulated fourfold lumbar MRI reconstruction across two datasets}
+\author{Author names and affiliations to be added}
+\date{}
+\begin{document}
+\maketitle
+\section*{Abstract}
+\textbf{Objective.} To determine whether training with Fourier-domain noise improves lumbar MRI reconstruction on an external cohort and whether whole-image gains extend to vertebral and disc regions and downstream segmentation.
+
+\textbf{Methods.} We simulated fourfold Cartesian undersampling of sagittal magnitude images. Two three-member residual convolutional ensembles were trained on 300 LSS patients, using the same architecture and either clean or noise-augmented inputs. Fifty patients served for validation. We evaluated frozen checkpoints on 150 reserved LSS patients and 178 conventional T2 SPIDER patients. We compared patient-average peak signal-to-noise ratio (PSNR) and regional mean absolute error (MAE) across four noise levels. Two frozen segmenters assessed LSS reconstructions.
+
+\textbf{Results.} At the highest sampled Fourier noise amplitude (0.06 relative to sampled coefficient RMS), augmentation increased PSNR over clean training by 0.318 dB on LSS (95\% paired bootstrap interval 0.301–0.337) and 0.512 dB on SPIDER (0.495–0.528). On SPIDER, clean training improved whole-image PSNR over zero filling by 0.370 dB but increased mean vertebral-region MAE from 0.04497 to 0.04631. Noise-augmented reconstruction reduced this error to 0.04191. In LSS, the incremental Dice gains from augmentation ranged from 0.00076 to 0.00157 at the highest noise level.
+
+\textbf{Conclusion.} The noise-augmented protocol improved reconstruction under the tested high-noise simulation across both cohorts. Regional error revealed a loss of vertebral fidelity that the average PSNR improvement concealed. The incremental segmentation benefit was small.
+
+\textbf{Keywords.} Lumbar MRI, simulated undersampling, noise augmentation, external evaluation, reconstruction, segmentation.
+
+\section*{Introduction}
+Acceleration changes what information is available for reconstruction. In a prospective lumbar MRI study, Tang et al. compared accelerated and standard acquisitions against radiologist assessments of image quality and pathology detection [1]. Their study illustrates why reconstruction should be evaluated against the task that motivates imaging. A retrospective simulation addresses a narrower but complementary question. The same target slice can be subjected to controlled sampling and noise, allowing two reconstruction protocols to be compared on exactly the same corrupted input.
+
+Augmentation for reconstruction has substantial precedent. Fabian et al. studied acquisition-aware augmentation in limited-data settings [2]. Desai et al. combined noise perturbations with consistency training in Noise2Recon and examined transfer across knee and brain MRI [3]. Our question concerns where the gain from a supervised augmentation protocol appears in lumbar images. A reconstruction may reduce average squared error while increasing error in a small anatomical region. A segmenter may also produce almost identical masks from reconstructions with different intensity errors.
+
+We therefore compared two training protocols under fixed image formation, architecture and inference budgets. We evaluated reconstruction on two lumbar cohorts, stratified error by anatomical region, and tested whether changes in reconstruction propagated to segmentation on the training-domain dataset. Cross-dataset testing and the downstream task addressed distinct questions.
+
+\section*{Materials and methods}
+\textbf{Study design and participants.} We used the annotated middle-slice PNG pairs from the LSS AISSLab dataset [4]. A fixed permutation of sorted patient identifiers (seed 3926) assigned 300 patients to training, 50 to validation and 150 to reserved evaluation. SPIDER provides a multicentre collection of lumbar MR images with anatomical segmentations [5]. From the available labeled files we selected one conventional sagittal T2 series per eligible patient, yielding 178 patients. We excluded T1 and SPACE variants by filename and extracted the central sagittal slice. This cohort had been explored in earlier experiments. Its use here evaluates transfer of frozen LSS checkpoints under a common simulation.
+
+\textbf{Preprocessing and reference regions.} On SPIDER we checked image–label grid agreement, required LPS axis codes, and transposed and vertically flipped each slice and mask together. We resized both datasets to 256 × 256 pixels using bilinear image interpolation and nearest-neighbour mask interpolation. Each target was scaled using its first and 99th intensity percentiles and clipped to [0,1]. LSS mask values 150 and 200 and SPIDER labels 1–99 and 201–299 were used as provisional vertebral and disc regions respectively. Regional values are reported within cohort because coverage and annotation definitions can differ.
+
+\textbf{Forward simulation.} We computed the centred orthonormal two-dimensional Fourier transform of each normalized reference. Of 256 columns we retained 64, including 20 contiguous central columns and 44 columns drawn uniformly without replacement from the remainder. At retained locations we added circular complex Gaussian noise with root-mean-square amplitude equal to the specified fraction of sampled coefficient RMS. We applied the inverse transform and took its magnitude to obtain the zero-filled image, which also served as the network input. Evaluation amplitudes were 0, 0.01, 0.03 and 0.06. Within a patient and mask, all methods shared identical inputs, and the noise levels shared a standard noise realization. Zero amplitude denotes absence of added noise.
+
+\textbf{Reconstruction and checkpoint selection.} The network used two 5 × 5 convolutions at width 24, 2 × 2 max pooling, two bottleneck convolutions at width 48, bilinear upsampling and concatenation with the encoder features. Two decoder convolutions yielded a single-channel residual added to the input. Hidden activations used Leaky ReLU with slope 0.1. We minimized global MSE plus 0.25 times each of the two within-region MSEs. Masks guided training loss and regional evaluation. Inference required only the corrupted image.
+
+Both protocols used Adam at 0.001, batch size four, a maximum of 40 epochs and seeds 101, 303 and 505. Sampling masks varied by training epoch. For augmented training we drew the relative noise amplitude uniformly from 0 to 0.06. Each seed retained the lowest validation-loss checkpoint under its own protocol: clean inputs for the baseline and noise amplitude 0.03 for augmented training. Thus the comparison measures the combined effect of augmentation and checkpoint selection. We clipped each member prediction to [0,1] and averaged the three images equally.
+
+\textbf{Outcomes and analysis.} PSNR used unit dynamic range. We calculated region MAE on normalized intensity values. A U-Net and a DeepLabV3+ model with a ResNet-18 encoder were trained on clean LSS images for background and the two foreground labels, with class-weighted cross entropy and foreground Dice loss. We selected evaluator weights by clean validation Dice and froze them before testing. Evaluators received 128 × 128 reconstructions. Class Dice was twice the predicted–reference intersection divided by the sum of their sizes. External evaluation measured reconstruction and regional intensity error only.
+
+We computed each metric per image and then averaged over three mask realizations within patient before calculating cohort means. Paired contrasts used the same patient for both methods. We report percentile intervals from 3,000 bootstrap resamples of patients. Intervals are conditional on the fitted ensembles and unadjusted for multiple comparisons. Training seeds and sampling masks contribute no additional independent patients.
+
+\section*{Results}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{paired_psnr.pdf}
+\caption{Patient-level mean PSNR difference between noise-augmented and clean-trained ensembles. Error bars show paired patient bootstrap 95\% intervals.}
+\label{fig:psnr}
+\end{figure}
+\textbf{Validation and reserved LSS performance.} At noise amplitude 0.06, augmented training increased PSNR by 0.305 dB on the 50 validation patients (95\% interval 0.277–0.333). The corresponding gain was 0.318 dB in reserved evaluation, positive for 149 of 150 patients. Without added noise, the clean-trained ensemble had a modest advantage on LSS, with augmented minus clean PSNR of −0.067 dB (−0.080 to −0.053). Both ensembles exceeded zero filling in mean PSNR across all tested levels.
+
+\textbf{Table 1. Patient-average PSNR in dB.} Δ denotes augmented minus clean training. Intervals refer to paired patient differences.
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llllll}
+\toprule
+Cohort & Noise & Zero-filled & Clean-trained & Augmented & Δ [95\% interval] \\
+\midrule
+LSS & 0 & 21.151 & 26.654 & 26.587 & −0.067 [−0.080, −0.053] \\
+LSS & 0.01 & 21.146 & 26.631 & 26.574 & −0.056 [−0.070, −0.043] \\
+LSS & 0.03 & 21.113 & 26.443 & 26.470 & +0.027 [0.014, 0.040] \\
+LSS & 0.06 & 21.000 & 25.776 & 26.094 & +0.318 [0.301, 0.337] \\
+SPIDER & 0 & 21.857 & 23.050 & 23.139 & +0.089 [0.071, 0.106] \\
+SPIDER & 0.01 & 21.848 & 23.023 & 23.122 & +0.099 [0.081, 0.115] \\
+SPIDER & 0.03 & 21.775 & 22.794 & 22.977 & +0.183 [0.167, 0.198] \\
+SPIDER & 0.06 & 21.540 & 21.910 & 22.422 & +0.512 [0.495, 0.528] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+\textbf{External transfer and regional fidelity.} At the highest noise level, all 178 SPIDER patients had higher PSNR with the augmented ensemble than with the clean-trained ensemble. Against zero filling, 175 of 178 improved with the augmented ensemble (mean gain 0.881 dB, interval 0.815–0.947). The clean-trained ensemble exceeded zero filling in mean PSNR but increased mean vertebral error. Augmented training reversed that regional disadvantage. At zero added noise, the augmented model had slightly better SPIDER PSNR yet slightly worse disc MAE (0.02855 versus 0.02807). These comparisons demonstrate the value of reporting where errors occur even when mean PSNR improves.
+
+\textbf{Table 2. Regional MAE at noise amplitude 0.06.} Lower values indicate closer agreement with the normalized reference.
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+Cohort and region & Zero-filled & Clean-trained & Augmented \\
+\midrule
+LSS vertebra & 0.05776 & 0.03874 & 0.03651 \\
+LSS disc & 0.06639 & 0.03427 & 0.03242 \\
+SPIDER vertebra & 0.04497 & 0.04631 & 0.04191 \\
+SPIDER disc & 0.04105 & 0.03596 & 0.03331 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+\textbf{Downstream segmentation.} On reserved LSS images, the largest Dice differences were between zero filling and either learned reconstruction. The incremental gain from noise training was smaller. For example, U-Net disc Dice rose from 0.82958 to 0.92849 with clean-trained reconstruction and to 0.93006 with noise-augmented reconstruction. The paired augmented-minus-clean gain was 0.00157 (0.00093–0.00218). At this noise level all four incremental intervals excluded zero before multiplicity adjustment. Their small magnitudes should inform interpretation.
+
+\textbf{Table 3. Reserved LSS Dice at noise amplitude 0.06.}
+
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+Evaluator and region & Zero-filled & Clean-trained & Augmented \\
+\midrule
+U-Net vertebra & 0.85134 & 0.95155 & 0.95254 \\
+U-Net disc & 0.82958 & 0.92849 & 0.93006 \\
+DeepLabV3+ vertebra & 0.88508 & 0.91942 & 0.92018 \\
+DeepLabV3+ disc & 0.83589 & 0.87626 & 0.87745 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+\section*{Discussion}
+Noise-augmented training preserved more image fidelity as simulated measurement noise increased. At the highest amplitude, the mean external gain over zero filling was 0.881 dB, compared with 5.094 dB internally. This difference describes transfer between these two datasets under the processing pipeline. Differences in field of view, image contrast, anatomy and source-image processing may contribute. Their individual contributions cannot be identified from the present design.
+
+The regional analysis changes the interpretation of the external results. At high noise, selecting the clean-trained ensemble on the basis of whole-image PSNR alone would favor a method with higher mean vertebral error than zero filling. The opposite finding for the disc region on the same images argues for examining anatomically defined regions individually. On LSS, improvements in reconstruction also produced distinct gains over zero filling for both segmentation evaluators. The small incremental Dice differences between learned ensembles suggest that further gains in intensity fidelity need not yield proportionate changes in segmentation overlap. A direct patient-level analysis relating changes in PSNR to changes in Dice would address a distinct question.
+
+Previous work established the potential of training with perturbations and noise consistency [2,3]. The contribution here is a paired evaluation of two supervised training protocols across image, region and task outcomes in lumbar MRI. A comparison against an established reconstruction method on identical inputs would help determine whether the regional effects persist with a different model family. The present comparison supports conclusions about these fitted protocols. It cannot establish superiority over published reconstruction methods.
+
+\textbf{Limitations.} Magnitude-image Fourier transforms omit the acquired phase and coil measurements. Percentile normalization used the reference image, a convenience of retrospective simulation. Scanner-calibrated noise, prospective acceleration, reader-assessed pathology and clinical benefit require different evidence. Evaluation used one resized central slice per patient. Historical use of LSS patients during method development is incompletely documented, and SPIDER had been explored before this frozen evaluation. Cohort labels represent provisional anatomical correspondences. Final SPIDER outputs contain no downstream Dice. The patient bootstrap captures sampling variation within each cohort but excludes retraining variability. Selection on different validation noise conditions and training/evaluation noise drawn from the same family limit attribution and generalization.
+
+\section*{Conclusion}
+For simulated fourfold lumbar MRI reconstruction, the noise-augmented protocol increased high-noise PSNR and reduced regional intensity errors on internal and external cohorts. External vertebral error exposed a failure that whole-image PSNR alone would have missed. Additional LSS segmentation gains over clean-trained reconstruction were small. These findings support evaluating reconstruction across complementary outcomes before drawing conclusions about anatomical fidelity.
+
+\section*{Data, code and declarations}
+Dataset descriptions are available in [4,5]. The author reproduction package contains five run archives with patient selections, training histories, model weights, settings and patient-level results. Authors should supply a persistent repository link, dataset release identifiers and reuse terms before submission. Author names, affiliations, contributions, funding, conflicts of interest, applicable ethics determination and any required AI-use statement await author confirmation.
+
+\section*{References}
+1. Tang H, et al. Deep learning reconstruction for lumbar spine MRI acceleration: a prospective study. European Radiology Experimental. 2024;8:67. \url{https://doi.org/10.1186/s41747-024-00470-0}
+
+2. Fabian Z, Heckel R, Soltanolkotabi M. Data augmentation for deep learning based accelerated MRI reconstruction with limited data. Proceedings of Machine Learning Research. 2021;139:3057–3067. \url{https://proceedings.mlr.press/v139/fabian21a.html}
+
+3. Desai AD, et al. Noise2Recon: Enabling SNR-robust MRI reconstruction with semi-supervised and self-supervised learning. Magnetic Resonance in Medicine. 2023;90:2052–2070. \url{https://doi.org/10.1002/mrm.29759}
+
+4. Abdulmahmod OF, et al. Medical Spine Sagittal MRI Dataset for Segmentation and Foraminal Stenosis detection. Scientific Data. 2026;13:809. \url{https://doi.org/10.1038/s41597-026-07138-x}
+
+5. van der Graaf JW, et al. Lumbar spine segmentation in MR images: a dataset and a public benchmark. Scientific Data. 2024;11:264. \url{https://doi.org/10.1038/s41597-024-03090-w}
+
+\end{document}
